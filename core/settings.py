@@ -120,6 +120,9 @@ elif os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"):  # 使用 Pos
             'PASSWORD': os.environ.get("PG_PASS") or os.environ.get("POSTGRES_PASSWORD"),
             'HOST': os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"),
             'PORT': os.environ.get("PG_PORT") or os.environ.get("POSTGRES_PORT") or 5432,
+            'OPTIONS': {
+                'sslmode': os.environ.get("PG_SSLMODE") or 'require',  # 新增：强制启用 SSL
+            },
         }
     }
 elif os.environ.get("MYSQL_HOST"):  # 使用MYSQL
