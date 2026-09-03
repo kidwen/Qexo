@@ -15,20 +15,26 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 LOGIN_REDIRECT_URL = "home"  # Route defined in home/urls.py
 LOGOUT_REDIRECT_URL = "home"  # Route defined in home/urls.py
 
+# Quick-start development settings - unsuitable for production
+# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-mrf1flh+i8*!ao73h6)ne#%gowhtype!ld#+(j^r*!^11al2vz')
+SECRET_KEY = 'django-insecure-mrf1flh+i8*!ao73h6)ne#%gowhtype!ld#+(j^r*!^11al2vz'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get("DEBUG", "False").lower() in ("true", "1", "t")
+DEBUG = False
 
 LOCAL_CONFIG = False
 
 # Application definition
+# NOTE:
+# INSTALLED_APPS depends on the final DATABASES backend, so it is assigned
+# after DATABASES and USE_MONGODB are fully resolved.
 INSTALLED_APPS = []
 
-# 【修改 1】删除了重复的 CommonMiddleware
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
+    'django.middleware.common.CommonMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -41,6 +47,7 @@ MIDDLEWARE = [
 CORS_ORIGIN_ALLOW_ALL = True
 CORS_ALLOW_CREDENTIALS = True
 
+# WebAuthn / Passkeys Configuration
 AUTHENTICATION_BACKENDS = [
     'passkeys.backend.PasskeyModelBackend',
     'django.contrib.auth.backends.ModelBackend',
@@ -66,11 +73,12 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
-# Database Settings
+# Database
+# https://docs.djangoproject.com/en/5.2/ref/settings/#databases
+
 errors = ""
 
-# 【修改 2】增强 PostgreSQL / DATABASE_URL 连接与 Serverless SSL 兼容
-if os.environ.get("MONGODB_HOST"):  # 使用 MONGODB
+if os.environ.get("MONGODB_HOST"):  # 使用MONGODB
     logging.info("使用环境变量中的MongoDB数据库")
     for env in ["MONGODB_HOST", "MONGODB_PORT", "MONGODB_PASS"]:
         if env not in os.environ:
@@ -93,48 +101,28 @@ if os.environ.get("MONGODB_HOST"):  # 使用 MONGODB
             }
         }
     }
-elif os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"):  # 使用 PostgreSQL
+elif os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"):  # 使用 PostgreSQL
     logging.info("使用环境变量中的PostgreSQL数据库")
-    
-    # 优先使用完整的 URL 字符串（Vercel 链接 Supabase/Neon 默认提供）
-    db_url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
-    if db_url:
-        import dj_database_url
-        DATABASES = {
-            'default': dj_database_url.config(
-                default=db_url,
-                conn_max_age=0,  # Vercel Serverless 推荐设为 0
-                ssl_require=True
-            )
+    for env in ["PG_HOST", "PG_PASS"]:
+        if (env not in os.environ) and (env.replace("PG_", "POSTGRES_") not in os.environ):  # 识别不同的格式
+            if env == "PG_USER" and "POSTGRES_USERNAME" in os.environ:
+                continue
+            if env == "PG_PASS" and "POSTGRES_PASSWORD" in os.environ:
+                continue
+            errors += f"\"{env}\" "
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get("PG_DB") or os.environ.get("POSTGRES_DB") or os.environ.get(
+                "POSTGRES_DATABASE") or "root",
+            'USER': os.environ.get("PG_USER") or os.environ.get("POSTGRES_USERNAME") or os.environ.get(
+                "POSTGRES_USER") or "root",
+            'PASSWORD': os.environ.get("PG_PASS") or os.environ.get("POSTGRES_PASSWORD"),
+            'HOST': os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"),
+            'PORT': os.environ.get("PG_PORT") or os.environ.get("POSTGRES_PORT") or 5432,
         }
-        # 兼容 PgBouncer / 连接池与强 SSL 校验
-        DATABASES['default']['OPTIONS'] = DATABASES['default'].get('OPTIONS', {})
-        DATABASES['default']['OPTIONS']['sslmode'] = os.environ.get("PG_SSLMODE") or 'require'
-        DATABASES['default']['OPTIONS']['DISABLE_SERVER_SIDE_CURSORS'] = True
-    else:
-        for env in ["PG_HOST", "PG_PASS"]:
-            if (env not in os.environ) and (env.replace("PG_", "POSTGRES_") not in os.environ):
-                if env == "PG_USER" and "POSTGRES_USERNAME" in os.environ:
-                    continue
-                if env == "PG_PASS" and "POSTGRES_PASSWORD" in os.environ:
-                    continue
-                errors += f"\"{env}\" "
-        DATABASES = {
-            'default': {
-                'ENGINE': 'django.db.backends.postgresql',
-                'NAME': os.environ.get("PG_DB") or os.environ.get("POSTGRES_DB") or os.environ.get("POSTGRES_DATABASE") or "root",
-                'USER': os.environ.get("PG_USER") or os.environ.get("POSTGRES_USERNAME") or os.environ.get("POSTGRES_USER") or "root",
-                'PASSWORD': os.environ.get("PG_PASS") or os.environ.get("POSTGRES_PASSWORD"),
-                'HOST': os.environ.get("PG_HOST") or os.environ.get("POSTGRES_HOST"),
-                'PORT': os.environ.get("PG_PORT") or os.environ.get("POSTGRES_PORT") or 5432,
-                'CONN_MAX_AGE': 0,  # Vercel 推荐
-                'OPTIONS': {
-                    'sslmode': os.environ.get("PG_SSLMODE") or 'require',  # 强制启用 SSL
-                    'DISABLE_SERVER_SIDE_CURSORS': True,  # 防范 PgBouncer 连接池异常
-                },
-            }
-        }
-elif os.environ.get("MYSQL_HOST"):  # 使用 MYSQL
+    }
+elif os.environ.get("MYSQL_HOST"):  # 使用MYSQL
     logging.info("使用环境变量中的MySQL数据库")
     for env in ["MYSQL_HOST", "MYSQL_PORT", "MYSQL_PASSWORD"]:
         if env not in os.environ:
@@ -172,30 +160,48 @@ elif os.path.exists(BASE_DIR / "configs.py"):
 else:
     errors = "数据库"
 
+# Vercel 无法使用 Sqlite
+# else:  # sqlite
+#     print("使用sqlite数据库")
+#     import sqlite3
+#
+#     DATABASES = {
+#         'default': {
+#             'ENGINE': 'django.db.backends.sqlite3',
+#             'NAME': 'qexo_data.db',
+#         }
+#     }
+
 if errors:
     logging.error(f"{errors}未设置, 请查看: https://www.oplog.cn/qexo/start/build.html")
     raise exceptions.InitError(f"{errors}未设置, 请查看: https://www.oplog.cn/qexo/start/build.html")
 
+# Update USE_MONGODB based on actual database backend ENGINE
+# This ensures compatibility with both environment variable and local config.py deployments
 USE_MONGODB = 'mongodb' in DATABASES.get('default', {}).get('ENGINE', '').lower()
 
 
 def _build_installed_apps(use_mongodb):
     if use_mongodb:
         return [
-            'core.mongodb_apps.MongoAuthConfig',
-            'core.mongodb_apps.MongoContentTypesConfig',
+            # 'django.contrib.admin',
+            'core.mongodb_apps.MongoAuthConfig',  # Custom config for MongoDB
+            'core.mongodb_apps.MongoContentTypesConfig',  # Custom config for MongoDB
             'django.contrib.sessions',
             'django.contrib.messages',
+            # 'django.contrib.staticfiles',
             'hexoweb.apps.ConsoleConfig',
             'corsheaders',
             'passkeys',
         ]
 
     return [
+        # 'django.contrib.admin',
         'django.contrib.auth',
         'django.contrib.contenttypes',
         'django.contrib.sessions',
         'django.contrib.messages',
+        # 'django.contrib.staticfiles',
         'hexoweb.apps.ConsoleConfig',
         'corsheaders',
         'passkeys',
@@ -204,9 +210,9 @@ def _build_installed_apps(use_mongodb):
 
 INSTALLED_APPS = _build_installed_apps(USE_MONGODB)
 
-# 【修改 3】完善 ALLOWED_HOSTS 本地与 Vercel 兼容逻辑
 def _load_allowed_hosts(local_config):
     if local_config:
+        # 本地配置模式：必须设置 DOMAINS
         try:
             hosts = configs.DOMAINS
         except AttributeError:
@@ -222,9 +228,11 @@ def _load_allowed_hosts(local_config):
         return list(hosts)
     
     else:
+        # 环境变量模式：收集 DOMAINS 和 Vercel 环境变量
         domains_hosts = []
         vercel_hosts = []
         
+        # 解析 DOMAINS 环境变量
         domains_raw = os.environ.get("DOMAINS")
         if domains_raw:
             try:
@@ -235,22 +243,22 @@ def _load_allowed_hosts(local_config):
             except json.JSONDecodeError as exc:
                 raise exceptions.InitError(f"DOMAINS 环境变量解析失败: {exc}")
         
+        # 收集 Vercel 环境变量
         for env_var in ["VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"]:
             url = os.environ.get(env_var)
             if url and url not in vercel_hosts:
                 vercel_hosts.append(url)
         
+        # 确定最终 hosts
         if domains_hosts and vercel_hosts:
+            # 两者都有：取交集，交集为空则用并集
             hosts = [h for h in domains_hosts if h in vercel_hosts] or list(set(domains_hosts + vercel_hosts))
             logging.info(f"从 DOMAINS 和 Vercel 环境变量获取域名: {hosts}")
         else:
             hosts = domains_hosts or vercel_hosts
             if not hosts:
-                if DEBUG:
-                    hosts = ["localhost", "127.0.0.1"]
-                else:
-                    raise exceptions.InitError('DOMAINS 未设置且未检测到 Vercel 环境变量, 请为 DOMAINS 环境变量填写实际域名, 例如 ["example.com"]')
-            logging.info(f"从域名配置获取: {hosts}")
+                raise exceptions.InitError('DOMAINS 未设置且未检测到 Vercel 环境变量, 请为 DOMAINS 环境变量填写实际域名, 例如 ["example.com"]')
+            logging.info(f"从{'环境变量 DOMAINS' if domains_hosts else 'Vercel 环境变量'}获取域名: {hosts}")
         
         return hosts
 
@@ -273,18 +281,48 @@ ALLOWED_HOSTS = _load_allowed_hosts(LOCAL_CONFIG)
 CSRF_TRUSTED_ORIGINS = _build_csrf_trusted_origins(ALLOWED_HOSTS)
 
 # Password validation
+# https://docs.djangoproject.com/en/5.2/ref/settings/#auth-password-validators
+
 AUTH_PASSWORD_VALIDATORS = [
-    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+    {
+        'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+    },
+    {
+        'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
+    },
 ]
 
+# Internationalization
+# https://docs.djangoproject.com/en/5.2/topics/i18n/
+
 LANGUAGE_CODE = 'zh-Hans'
+
 TIME_ZONE = 'Asia/Shanghai'
+
 USE_I18N = True
+
+
 USE_TZ = True
 
+# Static files (CSS, JavaScript, Images)
+# https://docs.djangoproject.com/en/5.2/howto/static-files/
+
+# STATIC_URL = 'static/'
+# STATICFILES_DIRS = [
+#     os.path.join(BASE_DIR, "static"),
+# ]
+# STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
+
+# Default primary key field type
+# https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
+
+# Use ObjectIdAutoField for MongoDB, BigAutoField for other databases
 if USE_MONGODB:
     DEFAULT_AUTO_FIELD = 'django_mongodb_backend.fields.ObjectIdAutoField'
 else:
@@ -298,19 +336,23 @@ def get_fido_server_id(request=None):
     """动态获取FIDO Server ID（RP ID），与当前访问域名保持一致。"""
     host = None
 
+    # 优先使用实际请求域名（包含端口时去掉端口）
     if request:
         try:
             host = request.get_host()
         except Exception:
             host = None
 
+    # 回退到ALLOWED_HOSTS配置
     if not host:
         host = (ALLOWED_HOSTS[0] if ALLOWED_HOSTS else "localhost")
 
+    # 清理协议和端口
     if "://" in host:
         host = host.split("://", 1)[1]
     host = host.split(":", 1)[0].strip()
 
+    # FIDO要求RP ID是有效的注册域或localhost
     if not host:
         return "localhost"
 
@@ -318,4 +360,4 @@ def get_fido_server_id(request=None):
 
 FIDO_SERVER_ID = get_fido_server_id
 FIDO_SERVER_NAME = "Qexo"
-KEY_ATTACHMENT = None
+KEY_ATTACHMENT = None  # 允许任何类型的认证器（平台或跨平台）
